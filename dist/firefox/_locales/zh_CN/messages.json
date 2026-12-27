@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "TableCopy"
+  },
+  "extDesc": {
+    "message": "复制任意表格到剪贴板或 CSV；自动翻页抓取，支持 iframe、Shadow DOM 与表单控件列。"
+  },
+  "actionTitle": {
+    "message": "TableCopy：复制 / 翻页抓取表格"
+  }
+}

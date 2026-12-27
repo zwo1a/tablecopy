@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "TableCopy"
+  },
+  "extDesc": {
+    "message": "Copy any table to clipboard or CSV. Crawl paginated tables automatically; supports iframes, Shadow DOM and form controls."
+  },
+  "actionTitle": {
+    "message": "TableCopy: copy or crawl tables"
+  }
+}
