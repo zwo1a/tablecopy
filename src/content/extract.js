@@ -7,6 +7,29 @@
   TC.learnedNextByEl = new WeakMap();
   TC._scanSeq = 0;
   const CONTROL_SEL = 'select,input,textarea,button,a,[contenteditable="true"],[contenteditable=""]';
+  const ACTION_TXT = /^\[?(复制磁连|复制磁力|复制链接|复制|下载|播放|copy|download|play)\]?$/i;
+  TC.isActionLink = (a) => {
+    if (!a || a.tagName !== 'A') return false;
+    if (a.hasAttribute('data-clipboard-text') || a.hasAttribute('data-magnet')) return true;
+    const tokens = (typeof a.className === 'string' ? a.className : '').toLowerCase().split(/\s+/);
+    if (tokens.some((t) => t === 'magnet-link' || t === 'js-magnet' || t === 'copy-link' || t === 'copy' || t.indexOf('js-copy') === 0)) return true;
+    return ACTION_TXT.test(TC.norm(a.innerText || ''));
+  };
+  TC.cellLinks = (cell) => {
+    const out = [];
+    if (!cell) return out;
+    const add = (v) => { const u = TC.norm(v || ''); if (u && u !== '#' && !/^javascript:/i.test(u) && !out.includes(u)) out.push(u); };
+    for (const a of cell.querySelectorAll('a[href]')) {
+      const href = a.getAttribute('href') || '';
+      if (!href || href[0] === '#') continue;
+      try { add(new URL(href, location.href).href); } catch (e) { add(href); }
+    }
+    for (const e of cell.querySelectorAll('[data-clipboard-text], [data-magnet]')) {
+      add(e.getAttribute('data-clipboard-text'));
+      add(e.getAttribute('data-magnet'));
+    }
+    return out;
+  };
   TC.cellValue = (cell) => {
     if (!cell) return '';
     if (!cell.querySelector(CONTROL_SEL)) {
@@ -40,7 +63,13 @@
         return;
       }
       if (tag === 'TEXTAREA') { const t = TC.norm(el.value); if (t) parts.push(t); return; }
-      if (tag === 'BUTTON' || tag === 'A') {
+      if (tag === 'BUTTON') {
+        const t = TC.norm(el.innerText || el.getAttribute('aria-label') || el.title);
+        if (t) parts.push(t);
+        return;
+      }
+      if (tag === 'A') {
+        if (TC.isActionLink(el)) return;
         const t = TC.norm(el.innerText || el.getAttribute('aria-label') || el.title);
         if (t) parts.push(t);
         return;
@@ -90,10 +119,12 @@
     grid.forEach((g) => { if (g && g.length > cols) cols = g.length; });
     return { rowCount: rows.length, cols, hasMerged };
   };
-  TC.expandRows = (rows, valueFn, colMeta) => {
+  TC.expandRows = (rows, valueFn, colMeta, extraFn) => {
     const grid = [];
+    const egrid = extraFn ? [] : null;
     rows.forEach((row, r) => {
       grid[r] = grid[r] || [];
+      if (egrid) egrid[r] = egrid[r] || [];
       let c = 0;
       const cells = row.cells || [];
       for (let ci = 0; ci < cells.length; ci++) {
@@ -102,6 +133,7 @@
         const rs = spanOf(cell, 'rowspan');
         const cs = spanOf(cell, 'colspan');
         const val = valueFn(cell);
+        const ex = extraFn ? extraFn(cell) : null;
         const hasCb = !!cell.querySelector('input[type="checkbox"],input[type="radio"]');
         const hasBtn = !!cell.querySelector('button,input[type="button"],input[type="submit"]');
         let hasLinkOnly = false;
@@ -113,16 +145,20 @@
             hasLinkOnly = !!linkTxt && full === linkTxt;
           }
         }
+        const linkOnly = val === '' && !hasCb && !!cell.querySelector('a[href], img, i, svg');
         for (let dr = 0; dr < rs; dr++) {
           grid[r + dr] = grid[r + dr] || [];
+          if (egrid) egrid[r + dr] = egrid[r + dr] || [];
           for (let dc = 0; dc < cs; dc++) {
             grid[r + dr][c + dc] = val;
+            if (egrid) egrid[r + dr][c + dc] = ex;
             if (colMeta) {
               const col = c + dc;
-              const m = colMeta[col] = colMeta[col] || { n: 0, checkbox: 0, button: 0 };
+              const m = colMeta[col] = colMeta[col] || { n: 0, checkbox: 0, button: 0, linkOnly: 0 };
               m.n++;
               if (hasCb) m.checkbox++;
               if (hasBtn || hasLinkOnly) m.button++;
+              if (linkOnly) m.linkOnly++;
             }
           }
         }
@@ -132,13 +168,20 @@
     let cols = 0;
     grid.forEach((g) => { if (g && g.length > cols) cols = g.length; });
     const out = [];
+    const eout = egrid ? [] : null;
     for (let r = 0; r < rows.length; r++) {
       const g = grid[r] || [];
       const row = new Array(cols);
       for (let c = 0; c < cols; c++) row[c] = g[c] === undefined ? '' : g[c];
       out.push(row);
+      if (eout) {
+        const eg = egrid[r] || [];
+        const er = new Array(cols);
+        for (let c = 0; c < cols; c++) er[c] = eg[c] === undefined ? null : eg[c];
+        eout.push(er);
+      }
     }
-    return { rows: out, cols };
+    return { rows: out, cols, extra: eout };
   };
   TC.buildHeaders = (headerRows, minCols) => {
     let grid = [];
@@ -161,12 +204,13 @@
     const selection = [];
     const action = [];
     headers.forEach((h, c) => {
-      const m = colMeta && colMeta[c] ? colMeta[c] : { n: 0, checkbox: 0, button: 0 };
+      const m = colMeta && colMeta[c] ? colMeta[c] : { n: 0, checkbox: 0, button: 0, linkOnly: 0 };
       const unnamed = /^Column\d+$/.test(h);
       const selHead = /^(选择|全选|勾选|选择列|select|choose)$/i.test(h) || /选择|全选/.test(h);
       const actHead = /^(操作|功能|管理|动作|action|actions|操作列|功能列)$/i.test(h);
       if (m.n && m.checkbox / m.n >= 0.6 && (selHead || unnamed)) selection.push(c);
       if (m.n && m.button / m.n >= 0.6 && (actHead || unnamed)) action.push(c);
+      else if (m.n && (m.linkOnly || 0) / m.n >= 0.6) action.push(c);
     });
     return { selection, action };
   };
@@ -284,6 +328,37 @@
     }
     return best ? { el: best } : null;
   };
+  TC.findExpand = (info) => {
+    const el = info && info.el;
+    if (!el || !el.isConnected) return null;
+    const frameHidden = TC.frameInfo().hidden;
+    const RE = /^(显示更多|加载更多|查看更多|展开更多|展开全部|show more|load more|more|expand)$/i;
+    const match = (e) => {
+      if (!e || el.contains(e)) return false;
+      if (!frameHidden && !TC.isVisible(e)) return false;
+      const txt = TC.norm(e.innerText || e.getAttribute('aria-label') || e.title || '');
+      return RE.test(txt);
+    };
+    const pick = (node) => {
+      if (node.matches && node.matches('a, button, [role="button"]')) return match(node) ? node : null;
+      for (const e of node.querySelectorAll('a, button, [role="button"]')) {
+        if (match(e)) return e;
+      }
+      return null;
+    };
+    let cur = el;
+    for (let depth = 0; depth < 3 && cur && cur !== document.body && cur !== document.documentElement; depth++) {
+      let sib = cur.nextElementSibling;
+      for (let i = 0; i < 3 && sib; i++, sib = sib.nextElementSibling) {
+        if (sib.tagName === 'TABLE' || sib.querySelector('table')) continue;
+        const hit = pick(sib);
+        if (hit) return { el: hit, disabled: false, type: 'expand' };
+      }
+      if (cur.classList && cur.classList.contains('episode-table')) break;
+      cur = cur.parentElement;
+    }
+    return null;
+  };
   TC.findNext = (info) => {
     const learned = TC.learnedNextByEl.get(info.el);
     if (learned) {
@@ -321,6 +396,8 @@
     }
     const cand = TC.genericNext(info);
     if (cand) return { el: TC.clickableOf(cand.el), disabled: TC.isDisabled(cand.el), type: 'generic' };
+    const exp = TC.findExpand(info);
+    if (exp) return exp;
     return { el: null, disabled: true, type: null };
   };
   TC.pageInfo = (info) => {
@@ -427,8 +504,8 @@
       type = 'learned';
       label = TC.t('pager.manual', { label: learned.label });
     } else if (!type && next.el) {
-      type = 'generic';
-      label = TC.t('pager.generic');
+      type = next.type === 'expand' ? 'expand' : 'generic';
+      label = TC.t(type === 'expand' ? 'pager.expand' : 'pager.generic');
     }
     const totalPages = pi.totalPages != null ? pi.totalPages : null;
     const paged = learned ? true : (totalPages != null ? totalPages > 1 : (!!next.el && !next.disabled));
@@ -461,6 +538,23 @@
     'el-table': 'Element UI'
   }[type] || TC.t('kind.table'));
   TC.kindLabel = (info) => info.kind === 'table' ? TC.frameworkLabel(info.wrapperType) : info.kind === 'aria' ? TC.t('kind.aria') : TC.t('kind.div');
+  TC.precedingTitle = (table) => {
+    const skipSel = '.popover, .mikan-rss, .subgroup-subscribe, .subscribed, button, script, style, select, input, textarea';
+    let cur = table.closest('.episode-table') || table;
+    for (let depth = 0; depth < 3 && cur && cur !== document.body && cur !== document.documentElement; depth++) {
+      let sib = cur.previousElementSibling;
+      for (let i = 0; i < 5 && sib; i++, sib = sib.previousElementSibling) {
+        if (sib.tagName === 'TABLE' || sib.querySelector('table')) continue;
+        const clone = sib.cloneNode(true);
+        clone.querySelectorAll(skipSel).forEach((n) => n.remove());
+        const t = TC.norm(clone.textContent || '');
+        if (t.length >= 1 && t.length <= 40 && /[A-Za-z\u4e00-\u9fff]/.test(t)) return t;
+      }
+      if (cur.classList && cur.classList.contains('episode-table')) break;
+      cur = cur.parentElement;
+    }
+    return '';
+  };
   TC.describeTable = (table) => {
     try {
       const wrapper = TC.wrapperOf(table);
@@ -491,6 +585,7 @@
           if (h) title = TC.truncate(TC.norm(h.innerText || h.textContent), 30);
         } catch (e) {}
       }
+      if (!title) title = TC.precedingTitle(table);
       if (!title) title = TC.t('name.table');
       const nested = !!(table.parentElement && table.parentElement.closest && table.parentElement.closest('table'));
       const pagerRoot = wrapper.root || table.closest('.dataTables_wrapper, .bootstrap-table, .layui-table-view, .datagrid-wrap, .el-table');
@@ -509,6 +604,7 @@
       const pm = TC.pagerMeta(info);
       info.pager = pm;
       const { headers } = TC.buildHeaders(hr.headerRows, cols);
+      info.headerSig = headers.map((h) => (/^Column\d+$/.test(h) ? '' : h)).join('\u001f');
       const exp = TC.expandRows(hr.dataRows.slice(0, 2), TC.cellValue);
       const previewRows = exp.rows.map((row) => {
         const o = row.slice(0, 4);
@@ -688,6 +784,7 @@
       hasMerged: !!info.hasMerged,
       hasControls: !!info.hasControls,
       headerSource: info.headerSource,
+      headerSig: info.headerSig || ((info.preview && info.preview.headers) || []).map((h) => (/^Column\d+$/.test(h || '') ? '' : h)).join('\u001f'),
       preview: info.preview || { headers: [], rows: [] },
       frameHidden: !!frameHidden,
       job: job ? { rows: job.rows.length, pages: job.pagesCollected, status: job.status, running: !!job.running } : null,
@@ -736,9 +833,12 @@
         dataRows = dataRows.slice(1);
         source = 'user-first';
       }
+      const withLinks = !!(opts && opts.withLinks);
       const colMeta = [];
-      const exp = TC.expandRows(dataRows, TC.cellValue, colMeta);
-      const { headers, cols } = TC.buildHeaders(headerRows, exp.cols);
+      const exp = TC.expandRows(dataRows, TC.cellValue, colMeta, withLinks ? TC.cellLinks : null);
+      const bh = TC.buildHeaders(headerRows, exp.cols);
+      let headers = bh.headers;
+      const cols = bh.cols;
       const rows = exp.rows.map((row) => {
         if (row.length === cols) return row;
         const o = row.slice(0, cols);
@@ -746,10 +846,31 @@
         return o;
       });
       const flags = TC.columnFlags(headers, colMeta);
+      if (withLinks && exp.extra) {
+        const sel = new Set(flags.selection || []);
+        const extraHeaders = [];
+        const extraVals = rows.map(() => []);
+        for (let c = 0; c < cols; c++) {
+          if (sel.has(c)) continue;
+          let any = false;
+          const perRow = exp.extra.map((er) => {
+            const arr = [...new Set(er[c] || [])];
+            if (arr.length) any = true;
+            return arr.join(' ');
+          });
+          if (!any) continue;
+          extraHeaders.push(TC.t('col.links', { name: headers[c] || ('Column' + (c + 1)) }));
+          perRow.forEach((v, i) => extraVals[i].push(v));
+        }
+        if (extraHeaders.length) {
+          headers = headers.concat(extraHeaders);
+          rows.forEach((r, i) => { r.push(...extraVals[i]); });
+        }
+      }
       const shape = TC.gridShape(dataRows);
       const hshape = headerRows.length ? TC.gridShape(headerRows) : { hasMerged: false };
       const learned = TC.learnedNextByEl.get(info.el);
-      return { headers, rows, cols, hasMerged: shape.hasMerged || hshape.hasMerged, headerSource: source, columnFlags: flags, learnedNext: learned ? learned.label : null };
+      return { headers, rows, cols: headers.length, hasMerged: shape.hasMerged || hshape.hasMerged, headerSource: source, columnFlags: flags, learnedNext: learned ? learned.label : null };
     }
     return TC.extractVirtual(info, opts);
   };
@@ -790,10 +911,11 @@
       for (let c = 0; c < cols; c++) {
         const cell = cells[c];
         row[c] = cell ? TC.cellValue(cell) : '';
-        const m = colMeta[c] = colMeta[c] || { n: 0, checkbox: 0, button: 0 };
+        const m = colMeta[c] = colMeta[c] || { n: 0, checkbox: 0, button: 0, linkOnly: 0 };
         m.n++;
         if (cell && cell.querySelector('input[type="checkbox"],input[type="radio"]')) m.checkbox++;
         if (cell && (cell.querySelector('button,input[type="button"],input[type="submit"]') || (cell.querySelector('a') && TC.norm(cell.innerText || '') === TC.norm(cell.querySelector('a').innerText || '')))) m.button++;
+        if (cell && row[c] === '' && !cell.querySelector('input[type="checkbox"],input[type="radio"]') && cell.querySelector('a[href], img, i, svg')) m.linkOnly++;
       }
       return row;
     });

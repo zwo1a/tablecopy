@@ -43,18 +43,61 @@
     }
     return false;
   };
+  const jobOpts = (job) => ({ firstRowHeader: job.firstRowHeader, withLinks: !!job.withLinks });
   const waitForRows = async (info, job, timeout) => {
     const t0 = Date.now();
     let lastSig = null;
     while (Date.now() - t0 < timeout) {
       if (job.cancelled) return;
-      const snap = TC.extractTable(info, { firstRowHeader: job.firstRowHeader });
+      const snap = TC.extractTable(info, jobOpts(job));
       const ok = snap && snap.rows.length && !isLoadingSnap(snap);
       const sig = ok ? TC.quickSig(info) : null;
       if (ok && sig === lastSig) return;
       lastSig = sig;
       await TC.sleep(100);
     }
+  };
+  const tailOverlap = (prev, next) => {
+    const max = Math.min(prev.length, next.length);
+    const ps = prev.map((r) => r.join('\u001f'));
+    const ns = next.map((r) => r.join('\u001f'));
+    for (let k = max; k > 0; k--) {
+      let ok = true;
+      for (let i = 0; i < k; i++) {
+        if (ns[i] !== ps[ps.length - k + i]) { ok = false; break; }
+      }
+      if (ok) return k;
+    }
+    return 0;
+  };
+  const adoptTable = (info, job, el) => {
+    const old = info.el;
+    if (old === el) return;
+    if (TC.jobs.get(old) === job) TC.jobs.delete(old);
+    info.el = el;
+    TC.jobs.set(el, job);
+    job.el = el;
+  };
+  const waitExpand = async (info, job, oldEl, pos, oldCount, timeout) => {
+    const t0 = Date.now();
+    let lastSig = null;
+    while (Date.now() - t0 < timeout) {
+      if (job.cancelled) return false;
+      await TC.sleep(100);
+      if (job.cancelled) return false;
+      if (!info.el.isConnected) {
+        const tables = document.querySelectorAll('table');
+        const cand = pos >= 0 && pos < tables.length ? tables[pos] : null;
+        if (!cand || cand === oldEl) { lastSig = null; continue; }
+        adoptTable(info, job, cand);
+      }
+      const snap = TC.extractTable(info, jobOpts(job));
+      if (!snap || snap.rows.length <= oldCount) { lastSig = null; continue; }
+      const sig = TC.quickSig(info);
+      if (sig === lastSig) return true;
+      lastSig = sig;
+    }
+    return false;
   };
   const runJob = async (info, job, pageLimit) => {
     let pagesThisRun = 0;
@@ -69,7 +112,7 @@
     try {
       while (!job.cancelled) {
         if (++guard > 2000) { finish('error', 'guard', TC.t('err.guard')); break; }
-        const snap = TC.extractTable(info, { firstRowHeader: job.firstRowHeader });
+        const snap = TC.extractTable(info, jobOpts(job));
         if (!snap) { finish('error', 'extract', TC.t('err.extract')); break; }
         if (isLoadingSnap(snap)) {
           await waitForRows(info, job, 2000);
@@ -79,24 +122,49 @@
         if (!job.headers) job.headers = snap.headers;
         if (!snap.rows.length && job.rows.length) { finish('done', 'empty', TC.t('err.empty')); break; }
         const sig = TC.pageSig(snap.rows);
-        const already = job.pageSigs.has(sig);
-        const resumedSkip = firstPage && already && job.rows.length > 0;
-        if (already && !resumedSkip) {
-          finish('done', 'loop', TC.t('err.loop'));
-          break;
-        }
-        if (!already) {
+        if (job.expanding) {
+          job.expanding = false;
+          const extra = snap.rows.slice(tailOverlap(job.rows, snap.rows));
+          if (!extra.length) { finish('done', 'nochange', TC.t('err.nochange')); break; }
+          for (const r of extra) job.rows.push(r);
           job.pageSigs.add(sig);
-          for (const r of snap.rows) job.rows.push(r);
           job.pagesCollected++;
+          pagesThisRun++;
+          firstPage = false;
+          emitJob(info, job);
+          if (pageLimit != null && pagesThisRun >= pageLimit) { finish('done', 'limit'); break; }
+        } else {
+          const already = job.pageSigs.has(sig);
+          const resumedSkip = firstPage && already && job.rows.length > 0;
+          if (already && !resumedSkip) {
+            finish('done', 'loop', TC.t('err.loop'));
+            break;
+          }
+          if (!already) {
+            job.pageSigs.add(sig);
+            for (const r of snap.rows) job.rows.push(r);
+            job.pagesCollected++;
+          }
+          if (!resumedSkip) pagesThisRun++;
+          firstPage = false;
+          emitJob(info, job);
+          if (pageLimit != null && pagesThisRun >= pageLimit) { finish('done', 'limit'); break; }
         }
-        if (!resumedSkip) pagesThisRun++;
-        firstPage = false;
-        emitJob(info, job);
-        if (pageLimit != null && pagesThisRun >= pageLimit) { finish('done', 'limit'); break; }
         const next = TC.findNext(info);
         if (!next || !next.el) { finish('done', 'end'); break; }
         if (next.disabled) { finish('done', 'end'); break; }
+        if (next.type === 'expand') {
+          const oldEl = info.el;
+          const oldCount = snap.rows.length;
+          const pos = [...document.querySelectorAll('table')].indexOf(oldEl);
+          TC.clickEl(next.el);
+          const changed = await waitExpand(info, job, oldEl, pos, oldCount, 6000);
+          if (job.cancelled) { finish('stopped', 'cancelled'); break; }
+          if (!changed) { finish('done', 'nochange', TC.t('err.nochange')); break; }
+          job.expanding = true;
+          await waitForRows(info, job, 1500);
+          continue;
+        }
         const before = TC.quickSig(info);
         TC.clickEl(next.el);
         const changed = await waitForChange(info, before, 6000, job);
@@ -126,11 +194,12 @@
       job = null;
     }
     if (!job) {
-      job = { id: TC.uuid(), el, headers: null, rows: [], pageSigs: new Set(), pagesCollected: 0, status: 'idle', reason: null, message: null, running: false, cancelled: false, startedAt: 0, firstRowHeader: null };
+      job = { id: TC.uuid(), el, headers: null, rows: [], pageSigs: new Set(), pagesCollected: 0, status: 'idle', reason: null, message: null, running: false, cancelled: false, startedAt: 0, firstRowHeader: null, withLinks: false, expanding: false };
       TC.jobs.set(el, job);
     }
     if (job.running) return { ok: false, error: TC.t('err.running') };
     if (opts && opts.firstRowHeader !== undefined) job.firstRowHeader = opts.firstRowHeader;
+    if (opts && opts.withLinks !== undefined) job.withLinks = !!opts.withLinks;
     const limit = opts && opts.pageLimit != null && opts.pageLimit !== '' ? Math.floor(Number(opts.pageLimit)) : null;
     const pageLimit = Number.isFinite(limit) && limit > 0 ? limit : null;
     job.cancelled = false;
@@ -167,7 +236,7 @@
     if (!job) return { ok: true, headers: [], rows: [], summary: null };
     let headers = job.headers;
     if (!headers) {
-      const snap = TC.extractTable(info, { firstRowHeader: job.firstRowHeader });
+      const snap = TC.extractTable(info, jobOpts(job));
       headers = snap ? snap.headers : [];
     }
     const cols = headers.length;

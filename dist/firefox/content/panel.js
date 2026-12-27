@@ -66,6 +66,8 @@
 .bom input { margin: 0; width: 12px; height: 12px; }
 .toast { font-size: 11.5px; color: #166534; margin-top: 4px; word-break: break-all; }
 .toast.err { color: #b42318; }
+.merge-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; padding: 5px 6px; border: 1px solid #d8dee4; border-radius: 6px; background: #f6f8fa; }
+.merge-bar .hint { padding: 0; flex: 1 1 80px; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;
   const S = {
     host: null, root: null, open: false,
@@ -77,10 +79,14 @@
     detail: null,
     selectedCols: new Set(),
     firstRowHeader: false,
+    withLinks: false,
     data: null,
     job: null,
     picking: false,
     bom: true,
+    merging: false,
+    mergeState: null,
+    merged: null,
     toast: '', toastErr: false,
     els: {},
     highlighted: null,
@@ -175,6 +181,7 @@
     S.detail = null;
     S.data = null;
     S.job = null;
+    S.merged = null;
     S.picking = false;
     S.els = {};
     scan();
@@ -209,7 +216,9 @@
     S.toast = '';
     S.toastErr = false;
     await TC.sleep(180);
-    if (S.view === 'list') {
+    if (S.view === 'merged') {
+      renderMerged();
+    } else if (S.view === 'list') {
       await scan();
     } else if (S.selected) {
       S.detailLoading = true;
@@ -264,6 +273,17 @@
     } else if (!S.candidates.length) {
       body.append(h('div', { class: 'hint', text: TC.t('hint.none') }));
     } else {
+      if (S.merging && S.mergeState) {
+        S.els.mergeHint = h('div', { class: 'hint merge-progress', text: TC.t('merge.running', { done: S.mergeState.done, total: S.mergeState.total, title: S.mergeState.title || '' }) });
+        body.append(S.els.mergeHint);
+      }
+      for (const g of mergeGroups()) {
+        const names = g.slice(0, 3).map((c) => c.title || TC.t('name.table')).join('、') + (g.length > 3 ? ' …' : '');
+        body.append(h('div', { class: 'merge-bar' },
+          h('button', { class: 'btn merge-btn', text: TC.t('btn.merge', { n: g.length }), disabled: S.merging, onclick: () => runMerge(g) }),
+          h('span', { class: 'hint', text: names })
+        ));
+      }
       for (const c of S.candidates) {
         const badges = h('div', { class: 'badges' });
         if (c.kindLabel && c.kindLabel !== TC.t('kind.table')) badges.append(badge(c.kindLabel));
@@ -297,6 +317,7 @@
     clearHighlight();
     S.selected = c;
     S.view = 'detail';
+    S.merged = null;
     S.detail = null;
     S.detailError = null;
     S.detailLoading = true;
@@ -368,6 +389,8 @@
     els.exportInfo = h('div', { class: 'export-info' });
     els.copyBtn = h('button', { class: 'btn primary copy-btn', text: TC.t('btn.copy'), onclick: () => onCopy() });
     els.csvBtn = h('button', { class: 'btn csv-btn', text: TC.t('btn.csv'), onclick: () => onDownload() });
+    els.links = h('input', { class: 'links-cb', type: 'checkbox', onchange: () => onLinksChange() });
+    els.links.checked = !!S.withLinks;
     els.bom = h('input', { class: 'bom-cb', type: 'checkbox', onchange: () => onBomChange() });
     els.bom.checked = !!S.bom;
     els.toast = h('div', { class: 'toast' });
@@ -375,7 +398,9 @@
       h('div', { class: 'sec-head' }, TC.t('sec.output')),
       h('div', { class: 'export-box' },
         els.exportInfo,
-        h('div', { class: 'export-row' }, els.copyBtn, els.csvBtn, h('label', { class: 'bom', title: TC.t('opt.bomTip') }, els.bom, TC.t('opt.bom'))),
+        h('div', { class: 'export-row' }, els.copyBtn, els.csvBtn,
+          h('label', { class: 'bom', title: TC.t('opt.linksTip') }, els.links, TC.t('opt.links')),
+          h('label', { class: 'bom', title: TC.t('opt.bomTip') }, els.bom, TC.t('opt.bom'))),
         els.toast
       )
     ));
@@ -417,6 +442,18 @@
     S.firstRowHeader = val;
     await loadDetail(true);
   };
+  const onLinksChange = async () => {
+    const val = S.els.links ? !!S.els.links.checked : false;
+    if (S.job && S.job.rows > 0) {
+      try { await rpc(S.selected.frameId, 'resetJob', { candidateId: S.selected.id }); } catch (e) {}
+      S.job = null;
+      S.data = null;
+    }
+    S.withLinks = val;
+    try { ext.storage.local.set({ tcLinks: val }); } catch (e) {}
+    await loadDetail();
+  };
+  const curOpts = () => ({ firstRowHeader: S.firstRowHeader, withLinks: S.withLinks });
   const loadDetail = async (keepCols) => {
     if (!S.selected) return;
     S.detailLoading = true;
@@ -430,7 +467,7 @@
     }
     renderDetail();
     try {
-      const res = await rpc(S.selected.frameId, 'extract', { candidateId: S.selected.id, opts: { firstRowHeader: S.firstRowHeader } });
+      const res = await rpc(S.selected.frameId, 'extract', { candidateId: S.selected.id, opts: curOpts() });
       S.detail = res;
       S.detailLoading = false;
       if (!keepCols) {
@@ -463,7 +500,7 @@
   const refreshMeta = async () => {
     if (!S.selected || !S.detail) return;
     try {
-      const res = await rpc(S.selected.frameId, 'extract', { candidateId: S.selected.id, opts: { firstRowHeader: S.firstRowHeader } });
+      const res = await rpc(S.selected.frameId, 'extract', { candidateId: S.selected.id, opts: curOpts() });
       S.detail.meta = res.meta;
       syncDetail();
     } catch (e) {}
@@ -476,7 +513,7 @@
         S.data = { headers: res.headers, rows: res.rows, source: 'job' };
         if (res.summary) S.job = res.summary;
       }
-      const ex = await rpc(S.selected.frameId, 'extract', { candidateId: S.selected.id, opts: { firstRowHeader: S.firstRowHeader } });
+      const ex = await rpc(S.selected.frameId, 'extract', { candidateId: S.selected.id, opts: curOpts() });
       if (ex && ex.meta) {
         S.detail.meta = ex.meta;
         if (ex.meta.job) S.job = ex.meta.job;
@@ -510,6 +547,7 @@
     }
   };
   const syncDetail = () => {
+    if (S.view === 'merged') { syncMerged(); return; }
     const els = S.els;
     if (!els.meta || !S.detail || !S.selected) return;
     const meta = S.detail.meta;
@@ -640,7 +678,7 @@
       if (!Number.isFinite(limit) || limit < 1) { toast(TC.t('err.limitInvalid'), true); return; }
     }
     try {
-      const res = await rpc(S.selected.frameId, 'startJob', { candidateId: S.selected.id, pageLimit: limit, firstRowHeader: S.firstRowHeader });
+      const res = await rpc(S.selected.frameId, 'startJob', { candidateId: S.selected.id, pageLimit: limit, firstRowHeader: S.firstRowHeader, withLinks: S.withLinks });
       if (res && res.summary) {
         S.job = res.summary;
         S.data = { headers: S.detail.headers, rows: S.detail.rows, source: 'current' };
@@ -708,6 +746,142 @@
     S.bom = S.els.bom ? !!S.els.bom.checked : true;
     try { ext.storage.local.set({ tcBom: S.bom }); } catch (e) {}
   };
+  const mergeGroups = () => {
+    const map = new Map();
+    for (const c of S.candidates) {
+      if (!c.headerSig) continue;
+      const sig = c.frameId + '|' + c.headerSig;
+      const g = map.get(sig);
+      if (g) g.push(c); else map.set(sig, [c]);
+    }
+    return [...map.values()].filter((g) => g.length >= 2);
+  };
+  const updateMergeHint = () => {
+    if (S.els && S.els.mergeHint && S.mergeState) {
+      S.els.mergeHint.textContent = TC.t('merge.running', { done: S.mergeState.done, total: S.mergeState.total, title: S.mergeState.title || '' });
+    }
+  };
+  const syncMerged = () => {
+    const els = S.els;
+    if (!els.exportInfo || !S.merged || !S.data) return;
+    const cols = [...S.selectedCols].filter((i) => i >= 0 && i < S.data.headers.length).length;
+    els.exportInfo.textContent = TC.t('export.merge', { rows: S.data.rows.length, n: S.merged.count, cols });
+    const canExport = S.data.rows.length > 0 && S.selectedCols.size > 0;
+    if (els.copyBtn) els.copyBtn.disabled = !canExport;
+    if (els.csvBtn) els.csvBtn.disabled = !canExport;
+    if (els.toast) {
+      els.toast.textContent = S.toast;
+      els.toast.className = 'toast' + (S.toastErr ? ' err' : '');
+    }
+  };
+  const renderMerged = () => {
+    if (!S.panel || !S.merged) return;
+    clearHighlight();
+    const bar = h('div', { class: 'bar' },
+      h('button', { class: 'icon-btn', title: TC.t('btn.back'), text: '←', onclick: () => { S.view = 'list'; S.merged = null; scan(); } }),
+      h('div', { class: 'title', text: S.merged.title }),
+      langBtn(),
+      h('button', { class: 'icon-btn', title: TC.t('btn.close'), text: '×', onclick: () => close() })
+    );
+    const body = h('div', { class: 'body' });
+    const els = S.els = {};
+    els.meta = h('div', { class: 'meta', text: TC.t('merge.meta', { n: S.merged.count, rows: S.merged.rows.length }) });
+    body.append(els.meta);
+    els.colsWrap = h('div', { class: 'cols' });
+    body.append(h('div', { class: 'section' },
+      h('div', { class: 'sec-head' }, TC.t('sec.columns'), h('span', { class: 'spacer' }),
+        h('button', { class: 'link', text: TC.t('btn.all'), onclick: () => setAllCols(true) }),
+        h('button', { class: 'link', text: TC.t('btn.none'), onclick: () => setAllCols(false) })),
+      els.colsWrap));
+    els.preview = h('div', { class: 'preview' });
+    body.append(h('div', { class: 'section' }, h('div', { class: 'sec-head' }, TC.t('sec.preview')), els.preview));
+    els.exportInfo = h('div', { class: 'export-info' });
+    els.copyBtn = h('button', { class: 'btn primary copy-btn', text: TC.t('btn.copy'), onclick: () => onCopy() });
+    els.csvBtn = h('button', { class: 'btn csv-btn', text: TC.t('btn.csv'), onclick: () => onDownload() });
+    els.bom = h('input', { class: 'bom-cb', type: 'checkbox', onchange: () => onBomChange() });
+    els.bom.checked = !!S.bom;
+    els.toast = h('div', { class: 'toast' });
+    body.append(h('div', { class: 'section' },
+      h('div', { class: 'sec-head' }, TC.t('sec.output')),
+      h('div', { class: 'export-box' },
+        els.exportInfo,
+        h('div', { class: 'export-row' }, els.copyBtn, els.csvBtn, h('label', { class: 'bom', title: TC.t('opt.bomTip') }, els.bom, TC.t('opt.bom'))),
+        els.toast
+      )));
+    S.panel.replaceChildren(bar, body);
+    buildColChips();
+    renderPreview();
+    syncMerged();
+  };
+  const runMerge = async (group) => {
+    if (S.merging || !group || group.length < 2) return;
+    S.merging = true;
+    S.mergeState = { done: 0, total: group.length, title: group[0].title || '' };
+    renderList();
+    const blocks = [];
+    let headers = null;
+    let flags = null;
+    let failed = 0;
+    for (const c of group) {
+      S.mergeState.title = c.title || '';
+      updateMergeHint();
+      try {
+        await rpc(c.frameId, 'resetJob', { candidateId: c.id });
+        const st = await rpc(c.frameId, 'startJob', { candidateId: c.id, pageLimit: null, firstRowHeader: false, withLinks: S.withLinks });
+        if (!st || !st.ok) throw new Error((st && st.error) || TC.t('err.extract'));
+        const t0 = Date.now();
+        let res = null;
+        while (Date.now() - t0 < 60000) {
+          await TC.sleep(180);
+          res = await rpc(c.frameId, 'getJob', { candidateId: c.id });
+          if (!res || !res.summary || !res.summary.running) break;
+          res = null;
+        }
+        if (!res) {
+          try { await rpc(c.frameId, 'stopJob', { candidateId: c.id }); } catch (e) {}
+          throw new Error(TC.t('err.comm'));
+        }
+        if (res.summary && res.summary.status === 'error') throw new Error(res.summary.message || res.summary.reason || TC.t('err.unknown'));
+        if (!headers) {
+          let ex = null;
+          try { ex = await rpc(c.frameId, 'extract', { candidateId: c.id, opts: curOpts() }); } catch (e) {}
+          headers = (res.headers && res.headers.length) ? res.headers.slice() : ((ex && ex.headers) || []).slice();
+          flags = ex && ex.meta ? ex.meta.columnFlags : null;
+        }
+        blocks.push({ title: c.title || TC.t('name.table'), rows: res.rows || [] });
+      } catch (e) {
+        failed++;
+      }
+      S.mergeState.done++;
+      updateMergeHint();
+    }
+    S.merging = false;
+    S.mergeState = null;
+    if (!headers || !headers.length || !blocks.length) {
+      toast(TC.t('merge.fail', { msg: TC.t('err.extract') }), true);
+      if (S.open && S.view === 'list') renderList();
+      return;
+    }
+    const excluded = new Set([...((flags && flags.selection) || []), ...((flags && flags.action) || [])]);
+    const keep = [];
+    for (let i = 0; i < headers.length; i++) if (!excluded.has(i)) keep.push(i);
+    const mHeaders = [TC.t('merge.source'), ...keep.map((i) => headers[i] == null ? '' : headers[i])];
+    const mRows = [];
+    for (const b of blocks) {
+      for (const r of b.rows) mRows.push([b.title, ...keep.map((i) => (r[i] == null ? '' : r[i]))]);
+    }
+    S.toast = '';
+    S.toastErr = false;
+    if (failed) toast(TC.t('merge.partial', { n: failed }), true);
+    S.merged = { title: TC.t('merge.title', { n: group.length }), count: group.length, headers: mHeaders, rows: mRows };
+    S.selected = { title: S.merged.title, frameId: group[0].frameId, id: null, rows: mRows.length, cols: mHeaders.length, frameLabel: TC.t('frame.top'), kindLabel: '' };
+    S.detail = { headers: mHeaders, rows: mRows, meta: { columnFlags: { selection: [], action: [] }, pager: {}, frameHidden: false } };
+    S.data = { headers: mHeaders, rows: mRows, source: 'merge' };
+    S.selectedCols = new Set(mHeaders.map((_, i) => i));
+    S.job = null;
+    S.view = 'merged';
+    if (S.open) renderMerged();
+  };
   const onEvent = async (p) => {
     if (!S.open || !p || !S.selected) return;
     if (p.frameId != null && p.frameId !== S.selected.frameId) return;
@@ -736,9 +910,11 @@
     if (msg && msg.type === 'TC_EVENT' && msg.payload) onEvent(msg.payload);
   });
   try {
-    ext.storage.local.get({ tcBom: true, tcLang: '' }).then((r) => {
+    ext.storage.local.get({ tcBom: true, tcLang: '', tcLinks: false }).then((r) => {
       S.bom = !(r && r.tcBom === false);
+      S.withLinks = !!(r && r.tcLinks);
       if (S.els.bom) S.els.bom.checked = S.bom;
+      if (S.els.links) S.els.links.checked = S.withLinks;
       if (r && (r.tcLang === 'zh' || r.tcLang === 'en') && r.tcLang !== TC.lang) {
         TC.setLang(r.tcLang);
         if (S.open) { if (S.view === 'list') scan(); else { S.detailLoading = true; renderDetail(); loadDetail(true); } }
