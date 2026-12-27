@@ -4,6 +4,8 @@ Copy any web table to the clipboard (TSV) or download it as CSV. Auto-page pagin
 
 Chrome/Edge 116+ · Firefox 140+ · GPL-3.0-or-later
 
+AI slop, provided as-is. Personal project shared in case it is useful; no updates or support. Feel free to copy the code and modify it.
+
 ## Install
 
 - Chrome/Edge: `chrome://extensions` → Developer mode → Load unpacked → `dist/chrome`
