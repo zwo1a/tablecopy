@@ -188,14 +188,15 @@
     if (!info) return { ok: false, error: TC.t('err.stale') };
     if (TC.activeJob && TC.activeJob.running) return { ok: false, error: TC.t('err.busy') };
     const el = info.el;
-    let job = TC.jobs.get(el);
+    const jkey = info.jobKey || el;
+    let job = TC.jobs.get(jkey);
     if (opts && opts.reset && job) {
       if (job.running) return { ok: false, error: TC.t('err.runningReset') };
       job = null;
     }
     if (!job) {
       job = { id: TC.uuid(), el, headers: null, rows: [], pageSigs: new Set(), pagesCollected: 0, status: 'idle', reason: null, message: null, running: false, cancelled: false, startedAt: 0, firstRowHeader: null, withLinks: false, expanding: false };
-      TC.jobs.set(el, job);
+      TC.jobs.set(jkey, job);
     }
     if (job.running) return { ok: false, error: TC.t('err.running') };
     if (opts && opts.firstRowHeader !== undefined) job.firstRowHeader = opts.firstRowHeader;
@@ -214,7 +215,7 @@
   };
   TC.stopJob = (candidateId) => {
     const info = TC.candidates.get(candidateId);
-    const job = info && TC.jobs.get(info.el);
+    const job = info && TC.jobs.get(info.jobKey || info.el);
     if (job && job.running) {
       job.cancelled = true;
       return { ok: true };
@@ -224,15 +225,16 @@
   TC.resetJob = (candidateId) => {
     const info = TC.candidates.get(candidateId);
     if (!info) return { ok: false, error: TC.t('err.stale') };
-    const job = TC.jobs.get(info.el);
+    const jkey = info.jobKey || info.el;
+    const job = TC.jobs.get(jkey);
     if (job && job.running) return { ok: false, error: TC.t('err.runningReset') };
-    TC.jobs.delete(info.el);
+    TC.jobs.delete(jkey);
     return { ok: true };
   };
   TC.getJob = (candidateId) => {
     const info = TC.candidates.get(candidateId);
     if (!info) return { ok: false, error: TC.t('err.stale') };
-    const job = TC.jobs.get(info.el);
+    const job = TC.jobs.get(info.jobKey || info.el);
     if (!job) return { ok: true, headers: [], rows: [], summary: null };
     let headers = job.headers;
     if (!headers) {

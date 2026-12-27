@@ -5,12 +5,20 @@
   const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
-.panel { width: min(382px, calc(100vw - 20px)); max-height: min(640px, calc(100vh - 20px)); display: flex; flex-direction: column; background: #fff; color: #1f2328; border: 1px solid #c9ced6; border-radius: 8px; box-shadow: 0 4px 18px rgba(0,0,0,.18); font: 12.5px/1.45 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; }
+.panel { width: min(382px, calc(100vw - 20px)); max-height: min(640px, calc(100vh - 20px)); max-width: calc(100vw - 20px); display: flex; flex-direction: column; background: #fff; color: #1f2328; border: 1px solid #c9ced6; border-radius: 8px; box-shadow: 0 4px 18px rgba(0,0,0,.18); font: 12.5px/1.45 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; position: relative; }
+.panel.sized { max-height: calc(100vh - 20px); }
+.panel.resizing { user-select: none; }
+.panel.resizing .body { pointer-events: none; }
+.drag { position: absolute; z-index: 6; touch-action: none; }
+.drag-l { left: 0; top: 0; bottom: 10px; width: 5px; cursor: ew-resize; }
+.drag-b { left: 0; right: 0; bottom: 0; height: 5px; cursor: ns-resize; }
+.drag-bl { left: 0; bottom: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+.drag:hover, .panel.resizing .drag { background: rgba(37, 99, 235, .12); }
 .bar { display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: #f6f8fa; border-bottom: 1px solid #d8dee4; flex: 0 0 auto; }
 .bar .title { font-weight: 600; font-size: 13px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn { border: 1px solid #d0d7de; background: #fff; color: #24292f; border-radius: 4px; height: 24px; min-width: 24px; padding: 0 6px; font-size: 12px; cursor: pointer; line-height: 1; }
 .icon-btn:hover { background: #eef1f4; }
-.body { padding: 8px; overflow: auto; flex: 1 1 auto; min-height: 0; }
+.body { padding: 8px; overflow: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .hint { color: #57606a; font-size: 12px; padding: 6px 2px; }
 .err { color: #b42318; font-size: 12px; padding: 6px 2px; }
 .item { border: 1px solid #d8dee4; border-radius: 6px; padding: 6px 7px; margin-bottom: 6px; cursor: pointer; background: #fff; }
@@ -26,21 +34,24 @@
 .mini { border-collapse: collapse; margin-top: 4px; width: 100%; table-layout: fixed; font-size: 11px; color: #3d4450; }
 .mini th, .mini td { border: 1px solid #e5e8ec; padding: 1px 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .mini th { background: #f6f8fa; font-weight: 500; color: #57606a; }
-.section { margin-top: 8px; }
+.section { margin-top: 8px; flex: 0 0 auto; }
+.section.preview-sec { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 126px; }
+.section.preview-sec .sec-head { flex: 0 0 auto; }
 .sec-head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; color: #24292f; margin-bottom: 3px; }
 .sec-head .spacer { flex: 1; }
 .link { border: 0; background: none; color: #2563eb; cursor: pointer; font-size: 11.5px; padding: 0 2px; }
 .link:hover { text-decoration: underline; }
 .link[disabled] { color: #9aa3ad; cursor: default; text-decoration: none; }
-.cols { display: flex; flex-wrap: wrap; gap: 3px 8px; max-height: 92px; overflow: auto; padding: 4px 5px; border: 1px solid #e1e4e8; border-radius: 5px; background: #fafbfc; }
+.cols { display: flex; flex-wrap: wrap; gap: 3px 8px; max-height: clamp(92px, 18vh, 160px); overflow: auto; padding: 4px 5px; border: 1px solid #e1e4e8; border-radius: 5px; background: #fafbfc; }
 .col { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; max-width: 170px; cursor: pointer; user-select: none; }
 .col input { margin: 0; width: 13px; height: 13px; }
 .col span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opt { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: #3d4450; margin-top: 4px; }
 .opt input { margin: 0; }
-.preview { max-height: 150px; overflow: auto; border: 1px solid #e1e4e8; border-radius: 5px; }
+.preview { flex: 1 1 auto; min-height: 80px; overflow: auto; border: 1px solid #e1e4e8; border-radius: 5px; }
+.preview .hint { padding: 8px; }
 .preview table { border-collapse: collapse; font-size: 11px; width: max-content; min-width: 100%; }
-.preview th, .preview td { border: 1px solid #e5e8ec; padding: 2px 4px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.preview th, .preview td { border: 1px solid #e5e8ec; padding: 2px 4px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .preview th { background: #f6f8fa; position: sticky; top: 0; z-index: 1; font-weight: 500; }
 .pager-box, .export-box { border: 1px solid #e1e4e8; border-radius: 5px; padding: 6px 7px; background: #fafbfc; }
 .pager-line { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 11.5px; color: #3d4450; }
@@ -90,7 +101,102 @@
     toast: '', toastErr: false,
     els: {},
     highlighted: null,
-    toastTimer: 0
+    toastTimer: 0,
+    size: null,
+    maximized: false,
+    restoreSize: null,
+    hadSize: false
+  };
+  const MIN_W = 320;
+  const MIN_H = 240;
+  const plainPreview = (s) => {
+    s = s == null ? '' : String(s);
+    if (s.indexOf('<') < 0) return s;
+    if (!/<a\s|<span\b|<\/a>|<\/span>/i.test(s)) return s;
+    return s
+      .replace(/<a\s[^>]*>/gi, '').replace(/<\/a>/gi, '')
+      .replace(/<span\b[^>]*>/gi, '').replace(/<\/span>/gi, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  };
+  const applySize = () => {
+    const p = S.panel;
+    if (!p) return;
+    const sz = S.size;
+    if (!sz) { p.style.width = ''; p.style.height = ''; p.classList.remove('sized'); return; }
+    const maxW = Math.max(200, window.innerWidth - 20);
+    const maxH = Math.max(160, window.innerHeight - 20);
+    const w = sz.max ? maxW : (sz.w || 0);
+    const hh = sz.max ? maxH : (sz.h || 0);
+    p.style.width = w ? Math.max(Math.min(MIN_W, maxW), Math.min(w, maxW)) + 'px' : '';
+    p.style.height = hh ? Math.max(Math.min(MIN_H, maxH), Math.min(hh, maxH)) + 'px' : '';
+    p.classList.toggle('sized', !!(w || hh));
+  };
+  const saveSize = () => {
+    try {
+      const sz = S.size ? { w: S.size.w || 0, h: S.size.h || 0, max: !!S.size.max } : null;
+      ext.storage.local.set({ tcSize: sz });
+    } catch (e) {}
+  };
+  const syncSizeBtns = () => {
+    if (!S.root) return;
+    try {
+      S.root.querySelectorAll('.size-btn').forEach((b) => {
+        b.textContent = S.maximized ? TC.t('btn.restore') : TC.t('btn.max');
+        b.title = S.maximized ? TC.t('btn.restoreTip') : TC.t('btn.maxTip');
+      });
+    } catch (e) {}
+  };
+  const toggleMax = () => {
+    if (!S.panel) return;
+    const p = S.panel;
+    const rect = p.getBoundingClientRect();
+    if (!S.maximized) {
+      S.hadSize = !!(S.size && !S.size.max && (S.size.w || S.size.h));
+      S.restoreSize = S.hadSize ? { w: S.size.w || 0, h: S.size.h || 0 } : { w: Math.round(rect.width), h: Math.round(rect.height) };
+      S.maximized = true;
+      S.size = { w: 0, h: 0, max: true };
+    } else {
+      S.maximized = false;
+      S.size = S.hadSize ? { w: S.restoreSize.w, h: S.restoreSize.h, max: false } : null;
+    }
+    applySize();
+    saveSize();
+    syncSizeBtns();
+  };
+  const startResize = (e, dir) => {
+    if (e.button != null && e.button !== 0) return;
+    const p = S.panel;
+    if (!p) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = p.getBoundingClientRect();
+    const startW = rect.width, startH = rect.height;
+    const sx = e.clientX, sy = e.clientY;
+    S.maximized = false;
+    p.classList.add('resizing');
+    const onMove = (ev) => {
+      const maxW = Math.max(200, window.innerWidth - 20);
+      const maxH = Math.max(160, window.innerHeight - 20);
+      let w = startW, hh = startH;
+      if (dir.indexOf('w') >= 0) w = startW + (sx - ev.clientX);
+      if (dir.indexOf('h') >= 0) hh = startH + (ev.clientY - sy);
+      w = Math.max(Math.min(MIN_W, maxW), Math.min(w, maxW));
+      hh = Math.max(Math.min(MIN_H, maxH), Math.min(hh, maxH));
+      S.size = { w: Math.round(w), h: Math.round(hh), max: false };
+      applySize();
+    };
+    const onUp = () => {
+      p.classList.remove('resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (S.size) { S.hadSize = true; saveSize(); }
+      syncSizeBtns();
+    };
+    try { if (e.pointerId != null && e.target && e.target.setPointerCapture) e.target.setPointerCapture(e.pointerId); } catch (err) {}
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
   const h = (tag, props, ...kids) => {
     const n = document.createElement(tag);
@@ -126,12 +232,12 @@
     const table = h('table', { class: 'mini' });
     if (headers.length) {
       const tr = h('tr');
-      headers.forEach((t) => tr.append(h('th', { text: TC.truncate(t || '', 22), title: t || '' })));
+      headers.forEach((t) => tr.append(h('th', { text: TC.truncate(plainPreview(t || ''), 22), title: t || '' })));
       table.append(tr);
     }
     rows.forEach((r) => {
       const tr = h('tr');
-      r.forEach((v) => tr.append(h('td', { text: TC.truncate(v || '', 22), title: v || '' })));
+      r.forEach((v) => tr.append(h('td', { text: TC.truncate(plainPreview(v || ''), 22), title: v || '' })));
       table.append(tr);
     });
     return table;
@@ -165,6 +271,13 @@
     }
     const panel = h('div', { class: 'panel', tabindex: '-1' });
     root.append(panel);
+    const mkDrag = (cls, dir) => {
+      const d = h('div', { class: 'drag ' + cls, title: TC.t('btn.resizeTip') });
+      d.addEventListener('pointerdown', (e) => startResize(e, dir));
+      return d;
+    };
+    S.handles = [mkDrag('drag-l', 'w'), mkDrag('drag-b', 'h'), mkDrag('drag-bl', 'wh')];
+    panel.append(...S.handles);
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !S.picking) { e.preventDefault(); close(); }
     });
@@ -175,6 +288,8 @@
   const open = () => {
     if (!S.host) buildHost();
     S.host.style.display = '';
+    applySize();
+    syncSizeBtns();
     S.open = true;
     S.view = 'list';
     S.selected = null;
@@ -208,6 +323,11 @@
   const langBtn = () => h('button', {
     class: 'icon-btn lang-btn', title: TC.t('btn.langTitle'), text: TC.lang === 'zh' ? 'EN' : '中',
     onclick: () => onToggleLang()
+  });
+  const sizeBtn = () => h('button', {
+    class: 'icon-btn size-btn', title: S.maximized ? TC.t('btn.restoreTip') : TC.t('btn.maxTip'),
+    text: S.maximized ? TC.t('btn.restore') : TC.t('btn.max'),
+    onclick: () => toggleMax()
   });
   const onToggleLang = async () => {
     const next = TC.lang === 'zh' ? 'en' : 'zh';
@@ -254,6 +374,10 @@
     S.scanning = false;
     if (S.open && S.view === 'list') renderList();
   };
+  const setPanelChildren = (...nodes) => {
+    if (!S.panel) return;
+    S.panel.replaceChildren(...nodes, ...(S.handles || []));
+  };
   const renderList = () => {
     if (!S.panel) return;
     clearHighlight();
@@ -262,6 +386,7 @@
     const bar = h('div', { class: 'bar' },
       h('div', { class: 'title', text: 'TableCopy' }),
       langBtn(),
+      sizeBtn(),
       h('button', { class: 'icon-btn', title: TC.t('btn.refreshTitle'), text: TC.t('btn.refresh'), onclick: () => scan() }),
       h('button', { class: 'icon-btn', title: TC.t('btn.close'), text: '×', onclick: () => close() })
     );
@@ -311,7 +436,7 @@
         body.append(item);
       }
     }
-    S.panel.replaceChildren(bar, body);
+    setPanelChildren(bar, body);
   };
   const selectCandidate = async (c) => {
     clearHighlight();
@@ -336,21 +461,22 @@
       h('button', { class: 'icon-btn', title: TC.t('btn.back'), text: '←', onclick: () => { clearHighlight(); S.view = 'list'; scan(); } }),
       h('div', { class: 'title', text: S.selected ? S.selected.title : 'TableCopy' }),
       langBtn(),
+      sizeBtn(),
       h('button', { class: 'icon-btn', title: TC.t('btn.close'), text: '×', onclick: () => close() })
     );
     const body = h('div', { class: 'body' });
     if (S.detailLoading) {
       body.append(h('div', { class: 'hint', text: TC.t('hint.loading') }));
-      S.panel.replaceChildren(bar, body);
+      setPanelChildren(bar, body);
       return;
     }
     if (S.detailError) {
       body.append(h('div', { class: 'err', text: S.detailError }));
       body.append(h('button', { class: 'btn', text: TC.t('btn.retry'), onclick: () => loadDetail() }));
-      S.panel.replaceChildren(bar, body);
+      setPanelChildren(bar, body);
       return;
     }
-    if (!S.detail) { S.panel.replaceChildren(bar, body); return; }
+    if (!S.detail) { setPanelChildren(bar, body); return; }
     const meta = S.detail.meta;
     const els = S.els = {};
     els.meta = h('div', { class: 'meta' });
@@ -368,7 +494,7 @@
       body.append(h('label', { class: 'opt' }, els.firstRowCb, TC.t('opt.firstRow')));
     }
     els.preview = h('div', { class: 'preview' });
-    body.append(h('div', { class: 'section' }, h('div', { class: 'sec-head' }, TC.t('sec.preview')), els.preview));
+    body.append(h('div', { class: 'section preview-sec' }, h('div', { class: 'sec-head' }, TC.t('sec.preview')), els.preview));
     els.pagerTxt = h('span', { class: 'txt' });
     els.learnBtn = h('button', { class: 'link learn-btn', onclick: () => onLearnClick() });
     const pagerLine = h('div', { class: 'pager-line' }, els.pagerTxt, els.learnBtn);
@@ -404,7 +530,7 @@
         els.toast
       )
     ));
-    S.panel.replaceChildren(bar, body);
+    setPanelChildren(bar, body);
     buildColChips();
     renderPreview();
     syncDetail();
@@ -450,7 +576,6 @@
       S.data = null;
     }
     S.withLinks = val;
-    try { ext.storage.local.set({ tcLinks: val }); } catch (e) {}
     await loadDetail();
   };
   const curOpts = () => ({ firstRowHeader: S.firstRowHeader, withLinks: S.withLinks });
@@ -533,12 +658,18 @@
     if (!cols.length) { els.preview.append(h('div', { class: 'hint', text: TC.t('preview.noCols') })); return; }
     const table = h('table');
     const trh = h('tr');
-    cols.forEach((i) => trh.append(h('th', { text: S.data.headers[i] || ('Column' + (i + 1)), title: S.data.headers[i] || '' })));
+    cols.forEach((i) => {
+      const name = S.data.headers[i] || ('Column' + (i + 1));
+      trh.append(h('th', { text: plainPreview(name), title: name }));
+    });
     table.append(trh);
     const rows = S.data.rows.slice(0, 8);
     for (const r of rows) {
       const tr = h('tr');
-      cols.forEach((i) => tr.append(h('td', { text: r[i] == null ? '' : r[i], title: r[i] == null ? '' : r[i] })));
+      cols.forEach((i) => {
+        const raw = r[i] == null ? '' : r[i];
+        tr.append(h('td', { text: plainPreview(raw), title: raw }));
+      });
       table.append(tr);
     }
     els.preview.append(table);
@@ -749,7 +880,7 @@
   const mergeGroups = () => {
     const map = new Map();
     for (const c of S.candidates) {
-      if (!c.headerSig) continue;
+      if (!c.headerSig || c.kind === 'list') continue;
       const sig = c.frameId + '|' + c.headerSig;
       const g = map.get(sig);
       if (g) g.push(c); else map.set(sig, [c]);
@@ -781,6 +912,7 @@
       h('button', { class: 'icon-btn', title: TC.t('btn.back'), text: '←', onclick: () => { S.view = 'list'; S.merged = null; scan(); } }),
       h('div', { class: 'title', text: S.merged.title }),
       langBtn(),
+      sizeBtn(),
       h('button', { class: 'icon-btn', title: TC.t('btn.close'), text: '×', onclick: () => close() })
     );
     const body = h('div', { class: 'body' });
@@ -794,7 +926,7 @@
         h('button', { class: 'link', text: TC.t('btn.none'), onclick: () => setAllCols(false) })),
       els.colsWrap));
     els.preview = h('div', { class: 'preview' });
-    body.append(h('div', { class: 'section' }, h('div', { class: 'sec-head' }, TC.t('sec.preview')), els.preview));
+    body.append(h('div', { class: 'section preview-sec' }, h('div', { class: 'sec-head' }, TC.t('sec.preview')), els.preview));
     els.exportInfo = h('div', { class: 'export-info' });
     els.copyBtn = h('button', { class: 'btn primary copy-btn', text: TC.t('btn.copy'), onclick: () => onCopy() });
     els.csvBtn = h('button', { class: 'btn csv-btn', text: TC.t('btn.csv'), onclick: () => onDownload() });
@@ -808,7 +940,7 @@
         h('div', { class: 'export-row' }, els.copyBtn, els.csvBtn, h('label', { class: 'bom', title: TC.t('opt.bomTip') }, els.bom, TC.t('opt.bom'))),
         els.toast
       )));
-    S.panel.replaceChildren(bar, body);
+    setPanelChildren(bar, body);
     buildColChips();
     renderPreview();
     syncMerged();
@@ -906,15 +1038,20 @@
   };
   TC.panel = { toggle, open, close, onEvent };
   Object.defineProperty(TC.panel, 'host', { get: () => S.host });
+  window.addEventListener('resize', () => { if (S.panel && S.size) applySize(); });
   ext.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === 'TC_EVENT' && msg.payload) onEvent(msg.payload);
   });
   try {
-    ext.storage.local.get({ tcBom: true, tcLang: '', tcLinks: false }).then((r) => {
+    ext.storage.local.get({ tcBom: true, tcLang: '', tcSize: null }).then((r) => {
       S.bom = !(r && r.tcBom === false);
-      S.withLinks = !!(r && r.tcLinks);
       if (S.els.bom) S.els.bom.checked = S.bom;
-      if (S.els.links) S.els.links.checked = S.withLinks;
+      const sz = r && r.tcSize;
+      if (sz && typeof sz === 'object') {
+        if (sz.max) { S.maximized = true; S.size = { w: 0, h: 0, max: true }; }
+        else if (sz.w || sz.h) { S.size = { w: Number(sz.w) || 0, h: Number(sz.h) || 0, max: false }; S.hadSize = true; }
+        if (S.panel) { applySize(); syncSizeBtns(); }
+      }
       if (r && (r.tcLang === 'zh' || r.tcLang === 'en') && r.tcLang !== TC.lang) {
         TC.setLang(r.tcLang);
         if (S.open) { if (S.view === 'list') scan(); else { S.detailLoading = true; renderDetail(); loadDetail(true); } }

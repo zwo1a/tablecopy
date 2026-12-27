@@ -42,6 +42,7 @@
     return 'iframe ' + TC.truncate(p, 32);
   };
   TC.quickSig = (info) => {
+    if (info && info.kind === 'list' && TC.listQuickSig) return TC.listQuickSig(info);
     const el = info.el;
     try {
       const tb = el.tBodies && el.tBodies[0];
