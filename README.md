@@ -40,7 +40,7 @@ AI slop, provided as-is. Personal project shared in case it is useful; no update
 python build.py
 ```
 
-Outputs `dist/chrome`, `dist/firefox`, `dist/tablecopy-chrome-1.0.0.zip`, `dist/tablecopy-firefox-1.0.0.xpi`.
+Outputs `dist/chrome`, `dist/firefox`, `dist/tablecopy-chrome-1.1.0.zip`, `dist/tablecopy-firefox-1.1.0.xpi`.
 
 ## License
 
