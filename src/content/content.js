@@ -16,15 +16,8 @@
     startedAt: job.startedAt || 0
   }) : null;
   TC.pageSig = (rows) => rows.map((r) => r.join('\u001f')).join('\u001e');
-  TC.emitEvent = (payload) => {
-    try {
-      const p = ext.runtime.sendMessage({ type: 'TC_EVENT', payload });
-      if (p && p.catch) p.catch(() => {});
-    } catch (e) {}
-  };
-  const emitJob = (info, job) => {
-    TC.emitEvent({ kind: 'job', candidateId: info.id, frameLabel: TC.frameLabel(), summary: TC.jobSummary(job) });
-  };
+  TC.emitEvent = (payload) => { try { const p = ext.runtime.sendMessage({ type: 'TC_EVENT', payload }); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
+  const emitJob = (info, job) => TC.emitEvent({ kind: 'job', candidateId: info.id, frameLabel: TC.frameLabel(), summary: TC.jobSummary(job) });
   const waitForChange = async (info, before, timeout, job) => {
     const t0 = Date.now();
     while (Date.now() - t0 < timeout) {
@@ -35,14 +28,7 @@
     }
     return false;
   };
-  const isLoadingSnap = (snap) => {
-    if (!snap || !snap.rows.length) return true;
-    if (snap.rows.length <= 2) {
-      const joined = snap.rows.map((r) => r.join(' ')).join(' ');
-      if (/加载中|加载|loading|请稍候|处理中|正在加载|wait/i.test(joined)) return true;
-    }
-    return false;
-  };
+  const isLoadingSnap = (snap) => !snap || !snap.rows.length || (snap.rows.length <= 2 && /加载中|加载|loading|请稍候|处理中|正在加载|wait/i.test(snap.rows.map((r) => r.join(' ')).join(' ')));
   const jobOpts = (job) => ({ firstRowHeader: job.firstRowHeader, withLinks: !!job.withLinks });
   const waitForRows = async (info, job, timeout) => {
     const t0 = Date.now();
@@ -50,7 +36,7 @@
     while (Date.now() - t0 < timeout) {
       if (job.cancelled) return;
       const snap = TC.extractTable(info, jobOpts(job));
-      const ok = snap && snap.rows.length && !isLoadingSnap(snap);
+      const ok = !!(snap && snap.rows.length && !isLoadingSnap(snap));
       const sig = ok ? TC.quickSig(info) : null;
       if (ok && sig === lastSig) return;
       lastSig = sig;
@@ -58,14 +44,11 @@
     }
   };
   const tailOverlap = (prev, next) => {
-    const max = Math.min(prev.length, next.length);
     const ps = prev.map((r) => r.join('\u001f'));
     const ns = next.map((r) => r.join('\u001f'));
-    for (let k = max; k > 0; k--) {
+    for (let k = Math.min(prev.length, next.length); k > 0; k--) {
       let ok = true;
-      for (let i = 0; i < k; i++) {
-        if (ns[i] !== ps[ps.length - k + i]) { ok = false; break; }
-      }
+      for (let i = 0; i < k; i++) if (ns[i] !== ps[ps.length - k + i]) { ok = false; break; }
       if (ok) return k;
     }
     return 0;

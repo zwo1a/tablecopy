@@ -81,76 +81,39 @@
 .merge-bar .hint { padding: 0; flex: 1 1 80px; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;
   const S = {
-    host: null, root: null, open: false,
-    view: 'list',
-    scanning: false, scanError: null,
-    candidates: [],
-    selected: null,
-    detailLoading: false, detailError: null,
-    detail: null,
-    selectedCols: new Set(),
-    firstRowHeader: false,
-    withLinks: false,
-    data: null,
-    job: null,
-    picking: false,
-    bom: true,
-    merging: false,
-    mergeState: null,
-    merged: null,
-    toast: '', toastErr: false,
-    els: {},
-    highlighted: null,
-    toastTimer: 0,
-    size: null,
-    maximized: false,
-    restoreSize: null,
-    hadSize: false
+    host: null, root: null, open: false, view: 'list', scanning: false, scanError: null, candidates: [],
+    selected: null, detailLoading: false, detailError: null, detail: null, selectedCols: new Set(),
+    firstRowHeader: false, withLinks: false, data: null, job: null, picking: false, bom: true,
+    merging: false, mergeState: null, merged: null, toast: '', toastErr: false,
+    els: {}, highlighted: null, toastTimer: 0, size: null, maximized: false, restoreSize: null, hadSize: false
   };
-  const MIN_W = 320;
-  const MIN_H = 240;
+  const MIN_W = 320, MIN_H = 240;
   const plainPreview = (s) => {
     s = s == null ? '' : String(s);
-    if (s.indexOf('<') < 0) return s;
     if (!/<a\s|<span\b|<\/a>|<\/span>/i.test(s)) return s;
-    return s
-      .replace(/<a\s[^>]*>/gi, '').replace(/<\/a>/gi, '')
-      .replace(/<span\b[^>]*>/gi, '').replace(/<\/span>/gi, '')
-      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    return s.replace(/<a\s[^>]*>|<\/a>|<span\b[^>]*>|<\/span>/gi, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   };
   const applySize = () => {
     const p = S.panel;
     if (!p) return;
     const sz = S.size;
     if (!sz) { p.style.width = ''; p.style.height = ''; p.classList.remove('sized'); return; }
-    const maxW = Math.max(200, window.innerWidth - 20);
-    const maxH = Math.max(160, window.innerHeight - 20);
-    const w = sz.max ? maxW : (sz.w || 0);
-    const hh = sz.max ? maxH : (sz.h || 0);
+    const maxW = Math.max(200, window.innerWidth - 20), maxH = Math.max(160, window.innerHeight - 20);
+    const w = sz.max ? maxW : (sz.w || 0), hh = sz.max ? maxH : (sz.h || 0);
     p.style.width = w ? Math.max(Math.min(MIN_W, maxW), Math.min(w, maxW)) + 'px' : '';
     p.style.height = hh ? Math.max(Math.min(MIN_H, maxH), Math.min(hh, maxH)) + 'px' : '';
     p.classList.toggle('sized', !!(w || hh));
   };
-  const saveSize = () => {
-    try {
-      const sz = S.size ? { w: S.size.w || 0, h: S.size.h || 0, max: !!S.size.max } : null;
-      ext.storage.local.set({ tcSize: sz });
-    } catch (e) {}
-  };
+  const saveSize = () => { try { ext.storage.local.set({ tcSize: S.size ? { w: S.size.w || 0, h: S.size.h || 0, max: !!S.size.max } : null }); } catch (e) {} };
   const syncSizeBtns = () => {
     if (!S.root) return;
-    try {
-      S.root.querySelectorAll('.size-btn').forEach((b) => {
-        b.textContent = S.maximized ? TC.t('btn.restore') : TC.t('btn.max');
-        b.title = S.maximized ? TC.t('btn.restoreTip') : TC.t('btn.maxTip');
-      });
-    } catch (e) {}
+    try { S.root.querySelectorAll('.size-btn').forEach((b) => { b.textContent = TC.t(S.maximized ? 'btn.restore' : 'btn.max'); b.title = TC.t(S.maximized ? 'btn.restoreTip' : 'btn.maxTip'); }); } catch (e) {}
   };
   const toggleMax = () => {
-    if (!S.panel) return;
     const p = S.panel;
-    const rect = p.getBoundingClientRect();
+    if (!p) return;
     if (!S.maximized) {
+      const rect = p.getBoundingClientRect();
       S.hadSize = !!(S.size && !S.size.max && (S.size.w || S.size.h));
       S.restoreSize = S.hadSize ? { w: S.size.w || 0, h: S.size.h || 0 } : { w: Math.round(rect.width), h: Math.round(rect.height) };
       S.maximized = true;
@@ -159,29 +122,21 @@
       S.maximized = false;
       S.size = S.hadSize ? { w: S.restoreSize.w, h: S.restoreSize.h, max: false } : null;
     }
-    applySize();
-    saveSize();
-    syncSizeBtns();
+    applySize(); saveSize(); syncSizeBtns();
   };
   const startResize = (e, dir) => {
-    if (e.button != null && e.button !== 0) return;
+    if ((e.button != null && e.button !== 0) || !S.panel) return;
     const p = S.panel;
-    if (!p) return;
-    e.preventDefault();
-    e.stopPropagation();
+    e.preventDefault(); e.stopPropagation();
     const rect = p.getBoundingClientRect();
-    const startW = rect.width, startH = rect.height;
-    const sx = e.clientX, sy = e.clientY;
+    const startW = rect.width, startH = rect.height, sx = e.clientX, sy = e.clientY;
     S.maximized = false;
     p.classList.add('resizing');
     const onMove = (ev) => {
-      const maxW = Math.max(200, window.innerWidth - 20);
-      const maxH = Math.max(160, window.innerHeight - 20);
-      let w = startW, hh = startH;
-      if (dir.indexOf('w') >= 0) w = startW + (sx - ev.clientX);
-      if (dir.indexOf('h') >= 0) hh = startH + (ev.clientY - sy);
-      w = Math.max(Math.min(MIN_W, maxW), Math.min(w, maxW));
-      hh = Math.max(Math.min(MIN_H, maxH), Math.min(hh, maxH));
+      const maxW = Math.max(200, window.innerWidth - 20), maxH = Math.max(160, window.innerHeight - 20);
+      const fit = (v, min, max) => Math.max(Math.min(min, max), Math.min(v, max));
+      const w = fit(dir.indexOf('w') >= 0 ? startW + (sx - ev.clientX) : startW, MIN_W, maxW);
+      const hh = fit(dir.indexOf('h') >= 0 ? startH + (ev.clientY - sy) : startH, MIN_H, maxH);
       S.size = { w: Math.round(w), h: Math.round(hh), max: false };
       applySize();
     };
@@ -882,15 +837,13 @@
     for (const c of S.candidates) {
       if (!c.headerSig || c.kind === 'list') continue;
       const sig = c.frameId + '|' + c.headerSig;
-      const g = map.get(sig);
-      if (g) g.push(c); else map.set(sig, [c]);
+      if (!map.has(sig)) map.set(sig, []);
+      map.get(sig).push(c);
     }
     return [...map.values()].filter((g) => g.length >= 2);
   };
   const updateMergeHint = () => {
-    if (S.els && S.els.mergeHint && S.mergeState) {
-      S.els.mergeHint.textContent = TC.t('merge.running', { done: S.mergeState.done, total: S.mergeState.total, title: S.mergeState.title || '' });
-    }
+    if (S.els && S.els.mergeHint && S.mergeState) S.els.mergeHint.textContent = TC.t('merge.running', { done: S.mergeState.done, total: S.mergeState.total, title: S.mergeState.title || '' });
   };
   const syncMerged = () => {
     const els = S.els;
@@ -900,27 +853,20 @@
     const canExport = S.data.rows.length > 0 && S.selectedCols.size > 0;
     if (els.copyBtn) els.copyBtn.disabled = !canExport;
     if (els.csvBtn) els.csvBtn.disabled = !canExport;
-    if (els.toast) {
-      els.toast.textContent = S.toast;
-      els.toast.className = 'toast' + (S.toastErr ? ' err' : '');
-    }
+    if (els.toast) { els.toast.textContent = S.toast; els.toast.className = 'toast' + (S.toastErr ? ' err' : ''); }
   };
   const renderMerged = () => {
     if (!S.panel || !S.merged) return;
     clearHighlight();
     const bar = h('div', { class: 'bar' },
       h('button', { class: 'icon-btn', title: TC.t('btn.back'), text: '←', onclick: () => { S.view = 'list'; S.merged = null; scan(); } }),
-      h('div', { class: 'title', text: S.merged.title }),
-      langBtn(),
-      sizeBtn(),
-      h('button', { class: 'icon-btn', title: TC.t('btn.close'), text: '×', onclick: () => close() })
-    );
+      h('div', { class: 'title', text: S.merged.title }), langBtn(), sizeBtn(),
+      h('button', { class: 'icon-btn', title: TC.t('btn.close'), text: '×', onclick: () => close() }));
     const body = h('div', { class: 'body' });
     const els = S.els = {};
     els.meta = h('div', { class: 'meta', text: TC.t('merge.meta', { n: S.merged.count, rows: S.merged.rows.length }) });
-    body.append(els.meta);
     els.colsWrap = h('div', { class: 'cols' });
-    body.append(h('div', { class: 'section' },
+    body.append(els.meta, h('div', { class: 'section' },
       h('div', { class: 'sec-head' }, TC.t('sec.columns'), h('span', { class: 'spacer' }),
         h('button', { class: 'link', text: TC.t('btn.all'), onclick: () => setAllCols(true) }),
         h('button', { class: 'link', text: TC.t('btn.none'), onclick: () => setAllCols(false) })),
@@ -935,11 +881,8 @@
     els.toast = h('div', { class: 'toast' });
     body.append(h('div', { class: 'section' },
       h('div', { class: 'sec-head' }, TC.t('sec.output')),
-      h('div', { class: 'export-box' },
-        els.exportInfo,
-        h('div', { class: 'export-row' }, els.copyBtn, els.csvBtn, h('label', { class: 'bom', title: TC.t('opt.bomTip') }, els.bom, TC.t('opt.bom'))),
-        els.toast
-      )));
+      h('div', { class: 'export-box' }, els.exportInfo,
+        h('div', { class: 'export-row' }, els.copyBtn, els.csvBtn, h('label', { class: 'bom', title: TC.t('opt.bomTip') }, els.bom, TC.t('opt.bom'))), els.toast)));
     setPanelChildren(bar, body);
     buildColChips();
     renderPreview();
@@ -951,9 +894,7 @@
     S.mergeState = { done: 0, total: group.length, title: group[0].title || '' };
     renderList();
     const blocks = [];
-    let headers = null;
-    let flags = null;
-    let failed = 0;
+    let headers = null, flags = null, failed = 0;
     for (const c of group) {
       S.mergeState.title = c.title || '';
       updateMergeHint();
@@ -969,10 +910,7 @@
           if (!res || !res.summary || !res.summary.running) break;
           res = null;
         }
-        if (!res) {
-          try { await rpc(c.frameId, 'stopJob', { candidateId: c.id }); } catch (e) {}
-          throw new Error(TC.t('err.comm'));
-        }
+        if (!res) { try { await rpc(c.frameId, 'stopJob', { candidateId: c.id }); } catch (e) {} throw new Error(TC.t('err.comm')); }
         if (res.summary && res.summary.status === 'error') throw new Error(res.summary.message || res.summary.reason || TC.t('err.unknown'));
         if (!headers) {
           let ex = null;
@@ -981,9 +919,7 @@
           flags = ex && ex.meta ? ex.meta.columnFlags : null;
         }
         blocks.push({ title: c.title || TC.t('name.table'), rows: res.rows || [] });
-      } catch (e) {
-        failed++;
-      }
+      } catch (e) { failed++; }
       S.mergeState.done++;
       updateMergeHint();
     }
@@ -999,9 +935,7 @@
     for (let i = 0; i < headers.length; i++) if (!excluded.has(i)) keep.push(i);
     const mHeaders = [TC.t('merge.source'), ...keep.map((i) => headers[i] == null ? '' : headers[i])];
     const mRows = [];
-    for (const b of blocks) {
-      for (const r of b.rows) mRows.push([b.title, ...keep.map((i) => (r[i] == null ? '' : r[i]))]);
-    }
+    for (const b of blocks) for (const r of b.rows) mRows.push([b.title, ...keep.map((i) => (r[i] == null ? '' : r[i]))]);
     S.toast = '';
     S.toastErr = false;
     if (failed) toast(TC.t('merge.partial', { n: failed }), true);
