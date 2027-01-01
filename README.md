@@ -2,6 +2,8 @@
 
 Copy any web table to the clipboard (TSV) or download it as CSV. Auto-page paginated tables, stop/resume, split large files.
 
+https://addons.mozilla.org/zh-CN/firefox/addon/tablecopy/
+
 Chrome/Edge 116+ · Firefox 140+ · GPL-3.0-or-later
 
 AI slop, provided as-is. Personal project shared in case it is useful; no updates or support. Feel free to copy the code and modify it.
